@@ -53,7 +53,8 @@ remove_lines('core/creators.go', [
     r'\(\*(shadowsocks|shadowsocks_2022|tun|wireguard|masque)\.',
 ])
 
-# infra/conf/xray.go: 删除 JSON 协议注册与 MASQUE 传输校验
+# infra/conf/xray.go: 整块删除 MASQUE 传输校验（多行 if 块，不能只删首行），再删 import 与 JSON 协议注册
+remove_blocks('infra/conf/xray.go', [r'if _, ok := ts\.\(\*masque\.(Server|Client)Config\);'], end_str='}')
 remove_lines('infra/conf/xray.go', [
     r'"github\.com/xtls/xray-core/proxy/masque"',
     r'(ShadowsocksServerConfig|ShadowsocksClientConfig|WireGuardConfig|TunConfig|MasqueServerConfig|MasqueClientConfig)',
