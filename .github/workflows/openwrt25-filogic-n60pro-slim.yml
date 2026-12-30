@@ -3,6 +3,7 @@ name: Build Xray · OpenWrt 25.12 mediatek/filogic (Netcore N60 Pro) · Slim
 # 精简版：在 GitHub Actions 上交叉编译，不占用本机资源。
 # 去除 proxy/tun、proxy/wireguard、proxy/shadowsocks、proxy/shadowsocks_2022
 # （连带去除强依赖它们的 proxy/masque 与 api 子命令）。
+# Release 只发布 xray 二进制（tar.gz 内仅 xray 一个文件），不下载/打包规则数据。
 # 注意：Fork 仓库默认关闭定时任务，需在 Actions 页面启用工作流；
 #       并需在 Settings > Actions > General > Workflow permissions 勾选 "Read and write permissions"。
 
@@ -131,51 +132,16 @@ jobs:
           file dist/xray | grep -q 'ARM aarch64'
           file dist/xray | grep -q 'statically linked'
 
-      - name: Download GeoIP / GeoSite data (SHA256 verified)
-        run: |
-          set -euo pipefail
-          BASE="https://raw.githubusercontent.com/XTLS/Xray-rules-dat/release"
-          fetch_dat() {
-            local url="$1" out="$2" want got
-            want="$(curl -fsSL "${url}.sha256sum" | awk '{print $1}')"
-            curl -fsSL "$url" -o "dist/${out}"
-            got="$(sha256sum "dist/${out}" | awk '{print $1}')"
-            if [ "$got" != "$want" ]; then
-              echo "SHA256 不匹配: ${out}"
-              rm -f "dist/${out}"
-              return 1
-            fi
-            echo "${out}: SHA256 OK (${got})"
-          }
-          fetch_dat "${BASE}/geoip/geoip-lite.dat" geoip.dat || echo "::warning::geoip.dat 下载失败，本次仅发布 xray 本体"
-          fetch_dat "${BASE}/geosite/geosite.dat" geosite.dat || echo "::warning::geosite.dat 下载失败，本次仅发布 xray 本体"
-
-      - name: Package and checksum
+      - name: Package and checksum (xray binary only)
         env:
           RELEASE_TAG: ${{ needs.check-upstream.outputs.release_tag }}
         run: |
           set -euo pipefail
-          cp src/LICENSE dist/LICENSE
-          cp src/README.md dist/README.md
-          cat > dist/INSTALL.txt <<'EOF'
-          Xray Slim for OpenWrt 25.12 / mediatek/filogic / Netcore N60 Pro
-          CPU: MediaTek MT7986AV 4x Cortex-A53 (aarch64_cortex-a53)
-          Build: GOOS=linux GOARCH=arm64 GOARM64=v8.0 CGO_ENABLED=0 (static)
-          Removed: proxy/tun, proxy/wireguard, proxy/shadowsocks, proxy/shadowsocks_2022,
-                   proxy/masque (depends on tun/wireguard), api CLI command
-
-          Install on router:
-            1. opkg update && opkg install ca-certificates
-            2. scp xray root@192.168.1.1:/usr/bin/xray
-               ssh root@192.168.1.1 'chmod +x /usr/bin/xray'
-            3. mkdir -p /usr/share/xray (on router)
-               scp geoip.dat geosite.dat root@192.168.1.1:/usr/share/xray/
-            4. ssh root@192.168.1.1 '/usr/bin/xray -version'
-          EOF
           ARCHIVE="xray-${RELEASE_TAG}.tar.gz"
-          tar -C dist -czf "$ARCHIVE" .
+          tar -C dist -czf "$ARCHIVE" xray
           sha256sum "$ARCHIVE" > "${ARCHIVE}.sha256"
           cat "${ARCHIVE}.sha256"
+          ls -lh "$ARCHIVE" dist/xray
 
       - name: Create GitHub Release
         env:
@@ -186,7 +152,11 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "Release ${RELEASE_TAG} 已存在，无需重复创建"
+            echo "Release ${RELEASE_TAG} 已存在，覆盖更新产物"
+            gh release upload "$RELEASE_TAG" \
+              "xray-${RELEASE_TAG}.tar.gz" "xray-${RELEASE_TAG}.tar.gz.sha256" \
+              --clobber
+            echo "发布完成: ${RELEASE_TAG}"
             exit 0
           fi
           NOTES="$(cat <<EOF
@@ -196,15 +166,13 @@ jobs:
           - 设备：Netcore N60 Pro（MT7986AV，4× Cortex-A53，aarch64_cortex-a53，ARMv8 Processor rev 4 (v8l) × 4）
           - 编译参数：GOOS=linux GOARCH=arm64 GOARM64=v8.0 CGO_ENABLED=0（静态链接）
           - 裁剪模块：proxy/tun、proxy/wireguard、proxy/shadowsocks、proxy/shadowsocks_2022，以及连带依赖的 proxy/masque、api 子命令
-          - 附带规则：geoip-lite.dat、geosite.dat（来自 XTLS/Xray-rules-dat，已校验 SHA256）
+          - 产物内容：仅 xray 二进制（不含规则数据；如需 geoip.dat / geosite.dat 请自行下载到 /usr/share/xray/）
 
-          ## 路由器安装
+          ## 路由器安装（静态二进制，无需 apk 安装）
           \`\`\`sh
-          opkg update && opkg install ca-certificates
+          tar -xzf xray-${RELEASE_TAG}.tar.gz
           scp xray root@192.168.1.1:/usr/bin/xray
           ssh root@192.168.1.1 'chmod +x /usr/bin/xray'
-          ssh root@192.168.1.1 'mkdir -p /usr/share/xray'
-          scp geoip.dat geosite.dat root@192.168.1.1:/usr/share/xray/
           ssh root@192.168.1.1 '/usr/bin/xray -version'
           \`\`\`
           EOF
