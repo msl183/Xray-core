@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # 在 checkout 出来的 Xray-core 源码上裁剪不需要的协议/功能，以减少编译产物体积。
-# 用法: bash scripts/slim-openwrt-v7.sh <xray-src-dir>
+# 用法: bash scripts/slim-openwrt.sh <xray-src-dir>
 # 目标版本: XTLS/Xray-core v26.12.x（上游注册表结构变动时需同步调整本脚本）
 #
-# 裁剪范围（v6 基线 + 档位 ① + 档位 ②，其余协议与 app 全部保留）：
-#   v6 基线: proxy/tun, proxy/wireguard, proxy/shadowsocks, proxy/shadowsocks_2022,
+# 裁剪范围（基线 + 档位 ① + 档位 ②，其余协议与 app 全部保留）：
+#   基线: proxy/tun, proxy/wireguard, proxy/shadowsocks, proxy/shadowsocks_2022,
 #            proxy/masque, main/commands/all/api
 #   ① QUIC 全家桶: proxy/hysteria, transport/internet/hysteria 顶层,
 #                   transport/internet/masque
@@ -24,13 +24,13 @@ set -euo pipefail
 SRC="${1:-.}"
 cd "$SRC"
 
-echo "[slim-v7] 裁剪目录: $(pwd)"
+echo "[slim] 裁剪目录: $(pwd)"
 
 # ------------------------------------------------------------------
 # 1. 删除目录与文件
 # ------------------------------------------------------------------
 
-# v6 基线
+# 基线
 rm -f infra/conf/shadowsocks.go \
       infra/conf/tun.go \
       infra/conf/wireguard.go \
@@ -95,7 +95,7 @@ def remove_lines(path, patterns):
     lines = read(p)
     out = [l for l in lines if not any(re.search(pat, l) for pat in patterns)]
     if len(out) == len(lines):
-        raise SystemExit(f'[slim-v7] 未匹配到任何待删行: {path} :: {patterns}')
+        raise SystemExit(f'[slim] 未匹配到任何待删行: {path} :: {patterns}')
     write(p, out)
 
 def remove_go_block(path, start_regex):
@@ -108,7 +108,7 @@ def remove_go_block(path, start_regex):
             start = i
             break
     if start is None:
-        raise SystemExit(f'[slim-v7] 未找到块起始: {path} :: {start_regex}')
+        raise SystemExit(f'[slim] 未找到块起始: {path} :: {start_regex}')
     indent = re.match(r'^[\t ]*', lines[start]).group(0)
     end_tok = indent + '}'
     end = None
@@ -121,7 +121,7 @@ def remove_go_block(path, start_regex):
             end = j
             break
     if end is None:
-        raise SystemExit(f'[slim-v7] 未找到块结束: {path} :: {start_regex}')
+        raise SystemExit(f'[slim] 未找到块结束: {path} :: {start_regex}')
     del lines[start:end + 1]
     write(p, lines)
 
@@ -144,12 +144,12 @@ def remove_until_all(path, start_regex, end_str):
                 end = j
                 break
         if end is None:
-            raise SystemExit(f'[slim-v7] 未找到结束: {path} :: {end_str}')
+            raise SystemExit(f'[slim] 未找到结束: {path} :: {end_str}')
         del lines[start:end + 1]
         write(p, lines)
         count += 1
     if count == 0:
-        raise SystemExit(f'[slim-v7] 未找到起始: {path} :: {start_regex}')
+        raise SystemExit(f'[slim] 未找到起始: {path} :: {start_regex}')
 
 def remove_range(path, start_regex, end_regex):
     """删除 [start_regex, end_regex) 之间的行（不含 end_regex 行）。"""
@@ -163,7 +163,7 @@ def remove_range(path, start_regex, end_regex):
             end = i
             break
     if start is None or end is None:
-        raise SystemExit(f'[slim-v7] 未找到范围: {path} :: {start_regex} -> {end_regex}')
+        raise SystemExit(f'[slim] 未找到范围: {path} :: {start_regex} -> {end_regex}')
     del lines[start:end]
     write(p, lines)
 
@@ -177,7 +177,7 @@ def remove_map_entry(path, key):
             start = i
             break
     if start is None:
-        raise SystemExit(f'[slim-v7] 未找到 map 条目: {path} :: {key}')
+        raise SystemExit(f'[slim] 未找到 map 条目: {path} :: {key}')
     indent = re.match(r'^[\t ]*', lines[start]).group(0)
     end_tok = indent + '},'
     end = None
@@ -186,7 +186,7 @@ def remove_map_entry(path, key):
             end = j
             break
     if end is None:
-        raise SystemExit(f'[slim-v7] 未找到 map 条目结束: {path} :: {key}')
+        raise SystemExit(f'[slim] 未找到 map 条目结束: {path} :: {key}')
     del lines[start:end + 1]
     write(p, lines)
 
@@ -198,13 +198,23 @@ def remove_tail_from(path, start_regex):
         if re.search(start_regex, line):
             write(p, lines[:i])
             return
-    raise SystemExit(f'[slim-v7] 未找到尾部起始: {path} :: {start_regex}')
+    raise SystemExit(f'[slim] 未找到尾部起始: {path} :: {start_regex}')
 
 def replace_exact(path, old, new):
     p = pathlib.Path(path)
     text = pathlib.Path(path).read_bytes().decode('utf-8')
     if old not in text:
-        raise SystemExit(f'[slim-v7] 未找到替换目标: {path} :: {old}')
+        raise SystemExit(f'[slim] 未找到替换目标: {path} :: {old}')
+    pathlib.Path(path).write_bytes(text.replace(old, new, 1).encode('utf-8'))
+    if str(p) not in MODIFIED:
+        MODIFIED.append(str(p))
+
+def replace_if_exists(path, old, new):
+    """兼容上游版本差异：存在则替换，不存在则跳过。"""
+    p = pathlib.Path(path)
+    text = pathlib.Path(path).read_bytes().decode('utf-8')
+    if old not in text:
+        return
     pathlib.Path(path).write_bytes(text.replace(old, new, 1).encode('utf-8'))
     if str(p) not in MODIFIED:
         MODIFIED.append(str(p))
@@ -241,15 +251,16 @@ remove_go_block('core/xray.go', r'if apps\.commander != nil \{')
 # ---------- core/config.go ----------
 remove_map_entry('core/config.go', 'toml')
 remove_map_entry('core/config.go', 'yaml')
-replace_exact('core/config.go',
-              'supported := []string{"json", "yaml", "toml"}',
-              'supported := []string{"json"}')
+# v26.12.22 及更早版本用 supported 白名单；v26.12.31 起改为 serial.ReaderDecoderByFormat 检查
+replace_if_exists('core/config.go',
+                  'supported := []string{"json", "yaml", "toml"}',
+                  'supported := []string{"json"}')
 
 # ---------- infra/conf/serial/loader.go ----------
 remove_lines('infra/conf/serial/loader.go', [
     r'"github\.com/ghodss/yaml"',
     r'"github\.com/pelletier/go-toml"',
-    r'"github\.com/xtls/xray-core/core/configpb"',
+    r'yamlv2 "gopkg\.in/yaml\.v2"',
     r'// using github\.com/pelletier/go-toml',
     r'// using github\.com/ghodss/yaml',
 ])
@@ -363,24 +374,28 @@ for f in MODIFIED:
             if m:
                 alias, pkg = m.group(1), m.group(2)
                 name = alias or pkg.rsplit('/', 1)[-1]
-                imports.append((name, pkg))
+                imports.append((i, name, pkg))
         else:
             m = re.match(r'^import\s+(?:([A-Za-z0-9_]+)\s+)?"([^"]+)"', s)
             if m:
                 alias, pkg = m.group(1), m.group(2)
-                imports.append((alias or pkg.rsplit('/', 1)[-1], pkg))
+                imports.append((i, alias or pkg.rsplit('/', 1)[-1], pkg))
     body = ''.join(lines[body_start:])
-    for name, pkg in imports:
+    drop = set()
+    for idx, name, pkg in imports:
         if name == '_' or name == '.' or '-' in name or '.' in name:
             # 路径最后一含连字符/点无法可靠推断 Go 包名（如 quic-go -> quic）
             continue
         if not re.search(r'\b' + re.escape(name) + r'\.', body):
-            raise SystemExit(f'[slim-v7] 未使用的 import: {f} :: {name} "{pkg}"')
+            drop.add(idx)
+            print(f'[slim] 清理未使用 import: {f} :: {name} "{pkg}"')
+    if drop:
+        write(f, [l for i, l in enumerate(lines) if i not in drop])
 
-print('[slim-v7] 修改文件数:', len(MODIFIED))
+print('[slim] 修改文件数:', len(MODIFIED))
 PY
 
-echo "[slim-v7] 校验源码语法..."
+echo "[slim] 校验源码语法..."
 PATCHED_FILES="core/creators.go core/transports.go core/xray.go core/config.go \
   infra/conf/serial/loader.go infra/conf/serial/builder.go \
   infra/conf/transport_internet.go infra/conf/transport_method.go \
@@ -411,12 +426,12 @@ for f in sys.argv[1].split():
     t = ''.join(out)
     for a, b in [('{', '}'), ('(', ')'), ('[', ']')]:
         if t.count(a) != t.count(b):
-            raise SystemExit(f'[slim-v7] 括号不平衡: {f} :: {a}{b} = {t.count(a)}/{t.count(b)}')
-print('[slim-v7] gofmt 不可用，已完成括号平衡校验（Actions 上 will run gofmt）')
+            raise SystemExit(f'[slim] 括号不平衡: {f} :: {a}{b} = {t.count(a)}/{t.count(b)}')
+print('[slim] gofmt 不可用，已完成括号平衡校验（Actions 上 will run gofmt）')
 PY
 fi
 
-echo "[slim-v7] 检查残留引用..."
+echo "[slim] 检查残留引用..."
 REMOVED_PKGS='proxy/(tun|wireguard|shadowsocks|shadowsocks_2022|masque|hysteria)"|transport/internet/(masque|websocket|httpupgrade|kcp|xdrive|finalmask|browser_dialer|grpc)"|transport/internet/hysteria/(config|conn|dialer|hub)|app/(commander|[a-z]+/command)"|app/commander|main/commands/all"|main/commands/all/api|ghodss/yaml|pelletier/go-toml|google\.golang\.org/grpc'
 if grep -rnE "$REMOVED_PKGS" --include='*.go' . \
     | grep -v '_test\.go' \
@@ -424,9 +439,9 @@ if grep -rnE "$REMOVED_PKGS" --include='*.go' . \
     | grep -vE '^\./transport/internet/(masque|websocket|httpupgrade|kcp|xdrive|finalmask|browser_dialer|grpc)/' \
     | grep -vE '^\./app/(commander|[a-z]+/command)/' \
     | grep -vE '^\./main/commands/all/'; then
-  echo "[slim-v7] 错误：仍有非测试代码引用被裁剪的包" >&2
+  echo "[slim] 错误：仍有非测试代码引用被裁剪的包" >&2
   exit 1
 fi
 
-echo "[slim-v7] 完成：v6 基线 + ① QUIC(hysteria/masque) + ② 旧传输/grpc API/CLI/TOML/YAML 已裁剪"
-echo "[slim-v7] 保留：其余全部协议、XHTTP/RAW/TLS/REALITY/sockopt、全部 app、JSON 配置解析"
+echo "[slim] 完成：基线裁剪 + ① QUIC(hysteria/masque) + ② 旧传输/grpc API/CLI/TOML/YAML 已裁剪"
+echo "[slim] 保留：其余全部协议、XHTTP/RAW/TLS/REALITY/sockopt、全部 app、JSON 配置解析"
