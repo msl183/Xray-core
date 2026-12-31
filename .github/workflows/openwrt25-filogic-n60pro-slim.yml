@@ -1,7 +1,7 @@
-name: Build Xray · OpenWrt 25.12 mediatek/filogic (Netcore N60 Pro) · Slim v7
+name: Build Xray · OpenWrt 25.12 mediatek/filogic (Netcore N60 Pro) · Slim
 
-# v7 精简版：在 GitHub Actions 上交叉编译，不占用本机资源。
-# 裁剪范围 = v6 基线 + 档位 ① + 档位 ②，其余协议/功能全部保留：
+# 精简版：在 GitHub Actions 上交叉编译，不占用本机资源。
+# 裁剪范围 = 基线 + 档位 ① + 档位 ②，其余协议/功能全部保留：
 #   ① QUIC 全家桶：proxy/hysteria、transport/internet/hysteria 顶层、transport/internet/masque
 #   ② 旧传输 + gRPC/API：websocket、grpc、httpupgrade、kcp、xdrive、finalmask、
 #                        browser_dialer、app/commander、app/*/command、CommandServices、
@@ -88,7 +88,7 @@ jobs:
           fi
 
   build:
-    name: Cross-compile slim v7 and release
+    name: Cross-compile slim and release
     needs: check-upstream
     if: needs.check-upstream.outputs.should_build == 'true'
     runs-on: ubuntu-latest
@@ -114,7 +114,7 @@ jobs:
           cache-dependency-path: src/go.sum
           check-latest: true
 
-      - name: Apply slim v7 patch
+      - name: Apply slim patch
         run: bash scripts/slim-openwrt.sh src
 
       - name: Build Xray (aligned with yichya/openwrt-xray Makefile)
@@ -170,7 +170,7 @@ jobs:
           - 目标平台：OpenWrt 25.12 / mediatek/filogic
           - 设备：Netcore N60 Pro（MT7986AV，4× Cortex-A53，aarch64_cortex-a53，ARMv8 Processor rev 4 (v8l) × 4）
           - 编译参数：GOOS=linux GOARCH=arm64 GOARM64=v8.0 CGO_ENABLED=0，-trimpath -ldflags "-s -w"（对齐 yichya/openwrt-xray，无 -gcflags 内联加速）
-          - v6 基线裁剪：proxy/tun、proxy/wireguard、proxy/shadowsocks、proxy/shadowsocks_2022，以及连带依赖的 proxy/masque、api 子命令
+          - 基线裁剪：proxy/tun、proxy/wireguard、proxy/shadowsocks、proxy/shadowsocks_2022，以及连带依赖的 proxy/masque、api 子命令
           - 档位 ①：proxy/hysteria、transport/internet/hysteria 顶层、transport/internet/masque（保留 congestion 子树供 XHTTP H3 使用）
           - 档位 ②：websocket / grpc / httpupgrade / kcp / xdrive / finalmask 实现、browser_dialer、app/commander 与 app/*/command、CommandServices、main/commands/all/* 附加子命令、TOML/YAML 配置解析
           - 保留：其余所有协议、XHTTP/RAW/TLS/REALITY/sockopt、全部 app、JSON 配置解析
@@ -185,7 +185,7 @@ jobs:
           EOF
           )"
           gh release create "$RELEASE_TAG" \
-            --title "Xray ${UPSTREAM_REF} · Slim v7 · OpenWrt 25.12 mediatek/filogic · Netcore N60 Pro" \
+            --title "Xray ${UPSTREAM_REF} · Slim · OpenWrt 25.12 mediatek/filogic · Netcore N60 Pro" \
             --notes "$NOTES" \
             dist/xray dist/xray.sha256
           echo "发布完成: ${RELEASE_TAG}"
