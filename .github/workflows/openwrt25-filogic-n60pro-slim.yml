@@ -33,12 +33,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: xray-openwrt25-filogic-n60pro-slim-v7
+  group: xray-openwrt25-filogic-n60pro-slim
   cancel-in-progress: false
 
 env:
   UPSTREAM_REPO: XTLS/Xray-core
-  TARGET_SUFFIX: openwrt25-filogic-n60pro-slim-v7
+  TARGET_SUFFIX: openwrt25-filogic-n60pro-slim
   GOOS: linux
   GOARCH: arm64
   GOARM64: v8.0
@@ -115,7 +115,7 @@ jobs:
           check-latest: true
 
       - name: Apply slim v7 patch
-        run: bash scripts/slim-openwrt-v7.sh src
+        run: bash scripts/slim-openwrt.sh src
 
       - name: Build Xray (aligned with yichya/openwrt-xray Makefile)
         working-directory: src
